@@ -96,6 +96,9 @@ function M.wait_and_import(buf, mark_ns, mark, name, spec, cb)
         return a.path < b.path
       end)
       engine.apply_candidate(buf, mine[1], function(ok, err)
+        if not ok and tostring(err):find("changed", 1, true) then
+          return again() -- typed between the answer and the edit: ask for the text as it is now
+        end
         cb(ok, ok and ("imported " .. mine[1].path) or err)
       end)
     end, vim.diagnostic.get(buf, { lnum = m[1] }))
