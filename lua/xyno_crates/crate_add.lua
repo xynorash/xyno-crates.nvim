@@ -514,6 +514,16 @@ local function notify(msg, level, id)
   vim.notify(msg, level or vim.log.levels.INFO, { title = "CrateAdd", id = id or "xyno-crates-add" })
 end
 
+--- The first of `paths` that is open with unsaved changes.
+local function unsaved(paths)
+  for _, path in ipairs(paths) do
+    local b = vim.fn.bufnr(path)
+    if b > 0 and vim.api.nvim_buf_is_loaded(b) and vim.bo[b].modified then
+      return path
+    end
+  end
+end
+
 --- Run cargo add (async) for `spec` (see build_argv) in workspace `root`.
 --- spec.manifest (member manifest, for the report). cb(ok, message).
 function M.run_add(root, spec, cb)
@@ -522,9 +532,23 @@ function M.run_add(root, spec, cb)
     notify("cannot add: " .. err, vim.log.levels.ERROR)
     return cb and cb(false, err)
   end
+  -- cargo rewrites the file on disk: under unsaved changes, the next :w would undo the add
+  local dirty = unsaved({ spec.manifest or (root .. "/Cargo.toml"), root .. "/Cargo.toml" })
+  if dirty then
+    local msg = dirty .. " has unsaved changes: save it first"
+    notify("cannot add: " .. msg, vim.log.levels.WARN)
+    return cb and cb(false, msg)
+  end
   notify("cargo add " .. table.concat(vim.list_slice(argv, 3), " ") .. " ...")
   cm.exec(argv, { cwd = root, timeout = M.config.cargo_timeout_ms }, function(r)
     cm.invalidate(root)
+    -- an open, unmodified manifest takes the new text before anything can be typed into the old one
+    for _, path in ipairs({ spec.manifest or (root .. "/Cargo.toml"), root .. "/Cargo.toml" }) do
+      local b = vim.fn.bufnr(path)
+      if b > 0 and vim.api.nvim_buf_is_loaded(b) then
+        pcall(vim.cmd, "silent! checktime " .. b)
+      end
+    end
     if r.code ~= 0 then
       local msg = vim.trim(r.stderr) ~= "" and vim.trim(r.stderr) or ("cargo add exited " .. r.code)
       if

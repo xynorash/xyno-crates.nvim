@@ -566,6 +566,49 @@ describe("crate_add :CrateAdd flow (stubbed crates.io and cargo)", function()
   end)
 end)
 
+describe("crate_add and an open Cargo.toml", function()
+  it("does not run cargo add over unsaved changes made while the question was open", function()
+    local root = make_flow_ws()
+    fake_registry()
+    local ran = false
+    fake_cargo(function()
+      ran = true
+      return { code = 0, stdout = "", stderr = "" }
+    end)
+    script_ui({})
+    local main = vim.api.nvim_get_current_buf()
+    vim.cmd.edit(vim.fn.fnameescape(root .. "/app/Cargo.toml"))
+    local toml = vim.api.nvim_get_current_buf()
+    vim.api.nvim_set_current_buf(main)
+    -- typed while the pickers were open
+    vim.api.nvim_buf_set_lines(toml, -1, -1, false, { "# typed" })
+    local ok, msg = run_add("itoa")
+    H.eq(false, ok)
+    H.match(msg, "unsaved changes", true)
+    H.not_ok(ran, "cargo add did not run")
+    vim.bo[toml].modified = false
+  end)
+
+  it("reloads the open manifest after cargo add, so that a later save does not undo it", function()
+    local root = make_flow_ws()
+    fake_registry()
+    fake_cargo(function()
+      write(
+        root .. "/app/Cargo.toml",
+        '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nitoa.workspace = true\n'
+      )
+      return { code = 0, stdout = "", stderr = "" }
+    end)
+    script_ui({})
+    local main = vim.api.nvim_get_current_buf()
+    vim.cmd.edit(vim.fn.fnameescape(root .. "/app/Cargo.toml"))
+    local toml = vim.api.nvim_get_current_buf()
+    vim.api.nvim_set_current_buf(main)
+    H.ok(run_add("itoa"))
+    H.has(vim.api.nvim_buf_get_lines(toml, 0, -1, false), "itoa.workspace = true")
+  end)
+end)
+
 describe("crate_add helpers", function()
   it("added_line finds the line in the table of the kind", function()
     local f = H.tmpdir() .. "/Cargo.toml"
