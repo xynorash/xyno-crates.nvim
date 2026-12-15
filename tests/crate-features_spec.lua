@@ -1008,3 +1008,44 @@ describe("crate_features client lifecycle", function()
     end
   end)
 end)
+
+-- cargo add runs for seconds: the manifest may be edited meanwhile, and the disk must not move under it
+describe("crate_features set_features while the manifest is edited", function()
+  it("does not write the text edit under unsaved changes typed while cargo ran", function()
+    local dir = H.tmpdir()
+    local manifest = '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1"\n'
+    write(dir .. "/Cargo.toml", manifest)
+    vim.cmd.edit(vim.fn.fnameescape(dir .. "/Cargo.toml"))
+    local buf = vim.api.nvim_get_current_buf()
+    stub(cm, "exec", function(_, _, cb)
+      vim.api.nvim_buf_set_lines(buf, -1, -1, false, { "# typed while cargo ran" })
+      cb({ code = -1, stdout = "", stderr = "offline" })
+    end)
+    local done, ok, how
+    cf.set_features(
+      {
+        name = "serde",
+        alias = "serde",
+        kind = "normal",
+        features = {},
+        uses_default_features = true,
+        source = "registry+https://github.com/rust-lang/crates.io-index",
+        member = "app",
+        member_manifest = dir .. "/Cargo.toml",
+      },
+      { "derive" },
+      true,
+      function(a, b)
+        done, ok, how = true, a, b
+      end
+    )
+    H.wait_for(function()
+      return done
+    end, 5000, "set_features did not finish")
+    H.eq(false, ok)
+    H.match(how, "unsaved changes", true)
+    H.eq(manifest, read(dir .. "/Cargo.toml"))
+    vim.bo[buf].modified = false
+    vim.cmd("silent! bwipeout!")
+  end)
+end)

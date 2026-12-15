@@ -323,6 +323,10 @@ function M.set_features(d, features, on, cb)
   end
   local function text_edit()
     local spec = { key = d.rename or d.name, kind = d.kind, target = d.target }
+    -- cargo ran in between: typing may have started, and writing under it loses one of the two
+    if manifest_buffer_modified(manifest) then
+      return cb(false, manifest .. " has unsaved changes: save it first")
+    end
     local cur = read_all(manifest) or before
     local new, why = M.edit_manifest(cur, spec, on and "add" or "remove", features)
     if not new then
